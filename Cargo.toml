@@ -1,0 +1,11 @@
+[package]
+name = "prom_simple"
+description = "A simple prometheus-compatible metrics framework"
+version = "0.1.0"
+authors = ["Alex Sayers <alex@asayers.com>"]
+edition = "2018"
+
+[dependencies]
+crossbeam-channel = "0.3"
+lazy_static = "1.3"
+mio = "0.6.19"
