@@ -1,0 +1,2 @@
+* Ability to disable metrics globally (use a feature flag?)
+* Support for sending durations, converting to f64 secs on the HTTP thread
