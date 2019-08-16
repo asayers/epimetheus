@@ -44,25 +44,15 @@ whizzbang{admin="false",user="2"} 12.3
 whizzbang{admin="true",user="7"} 2
 ```
 
-## Performance
+Tip: If you want to specify the metrics port in your application iteself,
+do this at the start of your `main()` function:
 
-* Updating an unlabelled metric is very fast.  It takes around 30ns on my
-  work machine, around 45ns on my laptop.
-* Updating a labelled metric requires allocation and is quite slow - on my
-  machine, it's 5x slower than modifying an unlabelled metric.
-* The HTTP server is extremely dumb and can only handle one client at a time;
-  typically this doesn't matter.
+```
+std::env::set_var("RUST_METRICS_PORT", "1234");
+```
 
-## Other notes
+Make sure you do this _before_ updating any metrics.
 
-* The code is very short - around 100 sloc.  [Take a
-  look!](../src/epimetheus/lib.rs.html)
-* You may think it's a bit agro for some library to be spawning threads
-  behind your back at unspecified times.  Well, sure, it is a bit... but
-  we're already in the business of creating global shared resources in the
-  name of ergonomics, so the decision to auto-spawn the HTTP thread is at
-  least in-character.
-* Epimetheus is the brother of Prometheus, hence the crate's name.
 */
 
 use crossbeam_channel::{Receiver, Sender};
