@@ -3,6 +3,8 @@ use std::thread;
 use std::time::*;
 
 fn main() {
+    std::env::set_var("RUST_LOG", "info");
+    env_logger::init();
     thread::spawn(|| send_metrics_test());
     thread::spawn(|| send_metrics_test());
     thread::spawn(|| send_metrics_test());
