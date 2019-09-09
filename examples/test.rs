@@ -26,9 +26,9 @@ fn bench_metrics_labeled() {
             metric!(barqux{user=1, result=result}).add(2.5);
         }
         let d = t1.elapsed();
-        metric!(bench_seconds_sum{labeled=true}).add(d.as_nanos() as f64 / 1_000_000_000.0);
-        metric!(bench_seconds_count{labeled=true}).add(1000.0);
-        println!("{:?}", d);
+        metric!(bench_plain_seconds_sum).add(d.as_nanos() as f64 / 1_000_000_000.0);
+        metric!(bench_plain_seconds_count).add(1000.0);
+        println!("labelled: {:?}", d);
         thread::sleep(Duration::from_secs(1));
     }
 }
@@ -39,9 +39,9 @@ fn bench_metrics() {
             metric!(barqux).add(2.5);
         }
         let d = t1.elapsed();
-        metric!(bench_seconds_sum{labeled=false}).add(d.as_nanos() as f64 / 1_000_000_000.0);
-        metric!(bench_seconds_count{labeled=false}).add(1000.0);
-        println!("{:?}", d);
+        metric!(bench_labelled_seconds_sum).add(d.as_nanos() as f64 / 1_000_000_000.0);
+        metric!(bench_labelled_seconds_count).add(1000.0);
+        println!("plain: {:?}", d);
         thread::sleep(Duration::from_secs(1));
     }
 }
