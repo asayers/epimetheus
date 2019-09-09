@@ -87,16 +87,20 @@ enum Action {
 }
 
 impl Metric {
+    // If the HTTP thread fails to start (eg. because the port is in use)
+    // then the Receiver will be dropped and the send() calls below will
+    // return errors.  This is fine, so we ignore it.
+
     /// Set the metric to the specified value.
     #[inline]
     pub fn set(self, x: f64) {
-        CHAN.0.send((self, Action::Set(x))).unwrap();
+        let _ = CHAN.0.send((self, Action::Set(x)));
     }
 
     /// Increment the metric by the specified amount.
     #[inline]
     pub fn add(self, x: f64) {
-        CHAN.0.send((self, Action::Inc(x))).unwrap();
+        let _ = CHAN.0.send((self, Action::Inc(x)));
     }
 }
 
