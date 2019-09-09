@@ -3,11 +3,11 @@ use std::thread;
 use std::time::*;
 
 fn main() {
-    thread::spawn(move || send_metrics_test());
-    thread::spawn(move || send_metrics_test());
-    thread::spawn(move || send_metrics_test());
-    thread::spawn(move || bench_metrics());
-    thread::spawn(move || bench_metrics_labeled());
+    thread::spawn(|| send_metrics_test());
+    thread::spawn(|| send_metrics_test());
+    thread::spawn(|| send_metrics_test());
+    thread::spawn(|| bench_metrics());
+    thread::spawn(|| bench_metrics_labeled());
     thread::sleep(Duration::from_secs(99999));
 }
 

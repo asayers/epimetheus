@@ -67,7 +67,7 @@ use std::time::Duration;
 lazy_static! {
     /// The global update channel.
     static ref CHAN: (Sender<(Metric, Action)>, Receiver<(Metric, Action)>) = {
-        std::thread::spawn(move || run_http_server());
+        std::thread::spawn(|| run_http_server());
         crossbeam_channel::unbounded()
     };
 }
