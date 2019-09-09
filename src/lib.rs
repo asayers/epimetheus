@@ -57,6 +57,7 @@ Make sure you do this _before_ updating any metrics.
 
 use crossbeam_channel::{Receiver, Sender};
 use lazy_static::*;
+use log::*;
 use mio::*;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -67,7 +68,9 @@ use std::time::Duration;
 lazy_static! {
     /// The global update channel.
     static ref CHAN: (Sender<(Metric, Action)>, Receiver<(Metric, Action)>) = {
-        std::thread::spawn(|| run_http_server());
+        std::thread::spawn(|| if let Err(e) = run_http_server() {
+            warn!("HTTP thread failed to start: {}", e);
+        });
         crossbeam_channel::unbounded()
     };
 }
@@ -178,6 +181,7 @@ fn run_http_server() -> Result<(), std::io::Error> {
     let sock = net::TcpListener::bind(&SocketAddr::from((Ipv4Addr::LOCALHOST, port)))?;
     let poll = Poll::new()?;
     poll.register(&sock, Token(0), Ready::readable(), PollOpt::edge())?;
+    info!("Started HTTP thread");
 
     let mut events = Events::with_capacity(64);
     let mut buf = [0; 1024];
