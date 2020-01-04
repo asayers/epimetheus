@@ -157,8 +157,7 @@ impl fmt::Display for LabelsDisplay {
 
 fn run_http_server() -> Result<(), std::io::Error> {
     // This thread stores the current value of all the metrics in a map.
-    // (We use a BTreeMap so that we can render the metrics in lexicographic
-    // order.)  The labels must be sorted.
+    // (We use a BTreeMap so the metrics are nicely sorted when we print them.)
     let mut metrics = BTreeMap::<(&'static str, LabelsDisplay), f64>::default();
 
     // We're going to bind a socket and listen for incoming connections from
@@ -196,11 +195,12 @@ fn run_http_server() -> Result<(), std::io::Error> {
                 Action::Set(x) => *metrics.entry((metric.name, labels)).or_insert(0.0) = x,
             }
         }
+        // This is the world's simplest HTTP implementation.  It completely
+        // ignores the request, unconditionally sending the same response.
+        // This response comes with no headers or anything - just a body.
         while let Ok((mut conn, _)) = sock.accept_std() {
-            // This is the world's simplest HTTP implementation.  It totally
-            // ignores the request, and sends a response with no headers
-            // or anything.  We don't care about the request, but some HTTP
-            // clients get upset if you don't at least read it.  Unfortunate.
+            // We don't care about the request, but some HTTP clients get
+            // upset if you don't at least read it.  Unfortunate.
             let _ = conn.read(&mut buf).unwrap();
             writeln!(conn, "HTTP/1.1 200 OK\r\n").unwrap();
             for ((name, labels), val) in &metrics {
