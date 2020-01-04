@@ -56,24 +56,24 @@ Make sure you do this _before_ updating any metrics.
 */
 
 use crossbeam_channel::{Receiver, Sender};
-use lazy_static::*;
 use log::*;
 use mio::*;
+use once_cell::sync::Lazy;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::io::prelude::*;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::time::Duration;
 
-lazy_static! {
-    /// The global update channel.
-    static ref CHAN: (Sender<(Metric, Action)>, Receiver<(Metric, Action)>) = {
-        std::thread::spawn(|| if let Err(e) = run_http_server() {
+/// The global update channel.
+static CHAN: Lazy<(Sender<(Metric, Action)>, Receiver<(Metric, Action)>)> = Lazy::new(|| {
+    std::thread::spawn(|| {
+        if let Err(e) = run_http_server() {
             warn!("HTTP thread failed to start: {}", e);
-        });
-        crossbeam_channel::unbounded()
-    };
-}
+        }
+    });
+    crossbeam_channel::unbounded()
+});
 
 /// A named metric;  it has a associated global mutable `f64` value.
 ///
