@@ -1,4 +1,4 @@
-/*! A simple prometheus-compatible metrics framework
+/*! An easy-to-use prometheus-compatible metrics library
 
 A metric has a name and a value of type `f64`.  There is a single global
 set of metrics which can be set or incremented from any thread.

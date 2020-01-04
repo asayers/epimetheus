@@ -1,6 +1,6 @@
 [package]
 name = "epimetheus"
-description = "A simple prometheus-compatible metrics framework"
+description = "An easy-to-use prometheus-compatible metrics framework"
 version = "0.2.0"
 authors = ["Alex Sayers <alex@asayers.com>"]
 edition = "2018"

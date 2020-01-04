@@ -1,7 +1,7 @@
 Epimetheus
 ==========
 
-A simple prometheus-compatible metrics framework.
+An easy-to-use prometheus-compatible metrics library.
 
 Epimetheus is probably the easiest way to get your Rust application serving
 metrics.  Just scatter your code with instrumentation; everything else
