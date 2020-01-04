@@ -18,23 +18,27 @@ considered to start from zero.
 metric!(barqux).add(6.5);
 ```
 
-A metric's name can include labels.  Whereas the base part of a metric's
-name must be known at compile-time, the labels can be any runtime value
-which implements `Display`.  This can be useful - but see the performance
-notes below.
+You can include labels.  A metric's name must be known at compile-time,
+but the label values can be any runtime value which implements `Display`.
+This can be useful, but comes at a performance cost (see notes below).
 
 ```
 # use epimetheus::metric;
-# let is_admin = |_| "";
-metric!(whizzbang{user=7, admin=is_admin(7)}).add(2.0);
-metric!(whizzbang{user=2, admin=is_admin(2)}).add(12.3);
+# struct User { id: usize, admin: bool }
+let my_user = User { id: 7, admin: true };
+metric!(whizzbang{user=my_user.id, admin=my_user.admin}).add(2.0);
 ```
 
-The first time you update some metric, a thread is spawned which runs an
-extremely simple HTTP server.  By default it runs on port 9898, but you
-can change this by setting the `RUST_METRICS_PORT` environment variable.
-Connect to the server to see the current values of all metrics.  Metrics appear
-in the output after being updated for the first time.
+Any rust expression is allowed:
+
+```
+# use epimetheus::metric;
+metric!(whizzbang{user=1+1, admin=true && false}).add(12.3);
+```
+
+The first time you update a metric, a thread is spawned which acts as a very
+basic HTTP server.  Connect to the server to see the current values of all
+metrics.  Metrics appear in the output after being updated for the first time.
 
 ```text
 $ curl localhost:9898
@@ -44,8 +48,10 @@ whizzbang{admin="false",user="2"} 12.3
 whizzbang{admin="true",user="7"} 2
 ```
 
-Tip: If you want to specify the metrics port in your application iteself,
-do this at the start of your `main()` function:
+By default the HTTP server runs on port 9898, but you can change this by
+setting the `RUST_METRICS_PORT` environment variable.  Tip: If you want to
+specify the metrics port in your application iteself, do this at the start
+of your `main()` function like so:
 
 ```
 std::env::set_var("RUST_METRICS_PORT", "1234");
