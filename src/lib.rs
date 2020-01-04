@@ -181,7 +181,7 @@ fn run_http_server() -> Result<(), std::io::Error> {
     let sock = net::TcpListener::bind(&SocketAddr::from((Ipv4Addr::LOCALHOST, port)))?;
     let poll = Poll::new()?;
     poll.register(&sock, Token(0), Ready::readable(), PollOpt::edge())?;
-    info!("Started HTTP thread");
+    info!("Listening on port {}", port);
 
     let mut events = Events::with_capacity(64);
     let mut buf = [0; 1024];
