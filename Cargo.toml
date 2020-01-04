@@ -7,12 +7,13 @@ edition = "2018"
 license = "Unlicense"
 readme = "README.md"
 repository = "https://git.sr.ht/~asayers/epimetheus"
+keywords = ["prometheus", "metrics"]
 
 [dependencies]
-crossbeam-channel = "0.3"
+crossbeam-channel = "0.4"
 log = "0.4"
 mio = "0.6"
 once_cell = "1.2"
 
 [dev-dependencies]
-env_logger = "0.6"
+env_logger = "0.7"
