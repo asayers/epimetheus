@@ -115,7 +115,7 @@ impl Metric {
 
 /// Refer to a metric.
 #[macro_export]
-macro_rules! metric{
+macro_rules! metric {
     ($name:ident) => {
         epimetheus::Metric {
             name: stringify!($name),
