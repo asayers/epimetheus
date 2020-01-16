@@ -161,14 +161,12 @@ impl fmt::Display for LabelsDisplay {
 }
 
 pub fn spawn_http_server() {
-    std::thread::spawn(|| {
-        if let Err(e) = run_http_server() {
-            warn!("HTTP thread failed to start: {}", e);
-        }
-    });
+    if let Err(e) = try_spawn_http_server() {
+        warn!("HTTP thread failed to start: {}", e);
+    }
 }
 
-fn run_http_server() -> Result<(), std::io::Error> {
+fn try_spawn_http_server() -> Result<(), impl std::error::Error> {
     let (tx, rx) = crossbeam_channel::unbounded();
     CHAN.set(tx)
         .map_err(|_| ())
@@ -202,8 +200,9 @@ fn run_http_server() -> Result<(), std::io::Error> {
 
     let mut events = Events::with_capacity(64);
     let mut buf = [0; 1024];
-    loop {
-        poll.poll(&mut events, Some(Duration::from_secs(20)))?;
+    std::thread::spawn(move || loop {
+        poll.poll(&mut events, Some(Duration::from_secs(20)))
+            .unwrap();
         // No point reading `events` - there's only one thing it could be.
         events.clear();
         for (metric, action) in rx.try_iter() {
@@ -225,5 +224,6 @@ fn run_http_server() -> Result<(), std::io::Error> {
                 writeln!(conn, "{}{} {}", name, labels, val).unwrap();
             }
         }
-    }
+    });
+    Ok::<(), std::io::Error>(())
 }
