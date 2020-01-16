@@ -61,10 +61,10 @@ Make sure you do this _before_ updating any metrics.
 
 */
 
-use crossbeam_channel::{Receiver, Sender};
+use crossbeam_channel::Sender;
 use log::*;
 use mio::*;
-use once_cell::sync::Lazy;
+use once_cell::sync::OnceCell;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::io::prelude::*;
@@ -72,8 +72,7 @@ use std::net::{Ipv4Addr, SocketAddr};
 use std::time::Duration;
 
 /// The global update channel.
-static CHAN: Lazy<(Sender<(Metric, Action)>, Receiver<(Metric, Action)>)> =
-    Lazy::new(|| crossbeam_channel::unbounded());
+static CHAN: OnceCell<Sender<(Metric, Action)>> = OnceCell::new();
 
 /// A named metric;  it has a associated global mutable `f64` value.
 ///
@@ -90,20 +89,26 @@ enum Action {
 }
 
 impl Metric {
-    // If the HTTP thread fails to start (eg. because the port is in use)
-    // then the Receiver will be dropped and the send() calls below will
-    // return errors.  This is fine, so we ignore it.
-
     /// Set the metric to the specified value.
     #[inline]
     pub fn set(self, x: f64) {
-        let _ = CHAN.0.send((self, Action::Set(x)));
+        send_chan((self, Action::Set(x)));
     }
 
     /// Increment the metric by the specified amount.
     #[inline]
     pub fn add(self, x: f64) {
-        let _ = CHAN.0.send((self, Action::Inc(x)));
+        send_chan((self, Action::Inc(x)));
+    }
+}
+
+#[inline]
+fn send_chan(x: (Metric, Action)) {
+    // If there's no HTTP thread, drop the update
+    if let Some(chan) = CHAN.get() {
+        // If the HTTP thread dies then the Receiver will be dropped and
+        // send() will return an error.  This is fine, so we ignore it.
+        let _ = chan.send(x);
     }
 }
 
@@ -164,6 +169,11 @@ pub fn spawn_http_server() {
 }
 
 fn run_http_server() -> Result<(), std::io::Error> {
+    let (tx, rx) = crossbeam_channel::unbounded();
+    CHAN.set(tx)
+        .map_err(|_| ())
+        .expect("run_http_server() was called twice!");
+
     // This thread stores the current value of all the metrics in a map.
     // (We use a BTreeMap so the metrics are nicely sorted when we print them.)
     let mut metrics = BTreeMap::<(&'static str, LabelsDisplay), f64>::default();
@@ -196,7 +206,7 @@ fn run_http_server() -> Result<(), std::io::Error> {
         poll.poll(&mut events, Some(Duration::from_secs(20)))?;
         // No point reading `events` - there's only one thing it could be.
         events.clear();
-        for (metric, action) in CHAN.1.try_iter() {
+        for (metric, action) in rx.try_iter() {
             let labels = LabelsDisplay::new(metric.labels);
             match action {
                 Action::Inc(x) => *metrics.entry((metric.name, labels)).or_insert(0.0) += x,
