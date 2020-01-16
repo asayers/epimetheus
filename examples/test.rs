@@ -32,7 +32,7 @@ fn bench_metrics_labeled() {
         metric!(bench_plain_seconds_sum).add(d.as_secs_f64());
         metric!(bench_plain_seconds_count).add(1000.0);
         println!("label:           {:?}", d);
-        thread::sleep(Duration::from_secs(1));
+        thread::sleep(Duration::from_millis(1001));
     }
 }
 fn bench_metrics() {
@@ -54,6 +54,6 @@ fn bench_metrics_once() {
         metric!(barqux).add(2.5);
         let d = t1.elapsed();
         println!("once:                               {:?}", d);
-        thread::sleep(Duration::from_millis(1000));
+        thread::sleep(Duration::from_millis(999));
     }
 }
