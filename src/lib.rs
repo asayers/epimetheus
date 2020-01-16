@@ -72,14 +72,8 @@ use std::net::{Ipv4Addr, SocketAddr};
 use std::time::Duration;
 
 /// The global update channel.
-static CHAN: Lazy<(Sender<(Metric, Action)>, Receiver<(Metric, Action)>)> = Lazy::new(|| {
-    std::thread::spawn(|| {
-        if let Err(e) = run_http_server() {
-            warn!("HTTP thread failed to start: {}", e);
-        }
-    });
-    crossbeam_channel::unbounded()
-});
+static CHAN: Lazy<(Sender<(Metric, Action)>, Receiver<(Metric, Action)>)> =
+    Lazy::new(|| crossbeam_channel::unbounded());
 
 /// A named metric;  it has a associated global mutable `f64` value.
 ///
@@ -159,6 +153,14 @@ impl fmt::Display for LabelsDisplay {
         }
         Ok(())
     }
+}
+
+pub fn spawn_http_server() {
+    std::thread::spawn(|| {
+        if let Err(e) = run_http_server() {
+            warn!("HTTP thread failed to start: {}", e);
+        }
+    });
 }
 
 fn run_http_server() -> Result<(), std::io::Error> {

@@ -3,9 +3,9 @@ Epimetheus
 
 An easy-to-use prometheus-compatible metrics library.
 
-Epimetheus is probably the easiest way to get your Rust application serving
-metrics.  Just scatter your code with instrumentation; everything else
-is automatic.
+Epimetheus is probably the easiest way to get your Rust application
+serving metrics.  Just scatter your code with instrumentation and call
+`spawn_http_server()` in `main()`.
 
 Watch your hashmaps grow!
 
@@ -50,7 +50,6 @@ responses{code="500 Internal Server Error"} 2
 * The format is prometheus-compatible.  Point prometheus' watchful eye at
   your program and get nice graphs.
 * Updating metrics is fast (...mostly.  See below.)
-* The HTTP thread is spawned the first time you update a metric.
 * The port number can be customised via the `RUST_METRICS_PORT` environment
   variable.
 * The code is very readable - around 100 sloc.  [Take a
@@ -68,11 +67,6 @@ responses{code="500 Internal Server Error"} 2
   typically this doesn't matter.
 
 ## Other stuff
-
-You may think it's a bit agro for some library to be spawning threads behind
-your back at unspecified times.  Well, sure, it is, a bit... but we're already
-in the business of creating global shared resources in the name of ergonomics,
-so the decision to auto-spawn the HTTP thread is at least in-character.
 
 Epimetheus is the brother of Prometheus, hence the crate's name.
 
