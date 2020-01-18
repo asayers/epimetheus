@@ -11,6 +11,7 @@ fn main() {
     thread::spawn(|| bench_metrics());
     thread::spawn(|| bench_metrics_labeled());
     thread::spawn(|| bench_metrics_once());
+    thread::spawn(|| bench_metrics_once_labelled());
     thread::sleep(Duration::from_secs(99999));
 }
 
@@ -50,10 +51,21 @@ fn bench_metrics() {
 }
 fn bench_metrics_once() {
     loop {
+        metric!(barqux).add(2.5);
         let t1 = Instant::now();
         metric!(barqux).add(2.5);
         let d = t1.elapsed();
         println!("once:                               {:?}", d);
         thread::sleep(Duration::from_millis(999));
+    }
+}
+fn bench_metrics_once_labelled() {
+    loop {
+        metric!(barqux{foo=1}).add(2.5);
+        let t1 = Instant::now();
+        metric!(barqux{foo=1}).add(2.5);
+        let d = t1.elapsed();
+        println!("once:                                            {:?}", d);
+        thread::sleep(Duration::from_millis(998));
     }
 }
