@@ -1,7 +1,9 @@
 /*! An easy-to-use prometheus-compatible metrics library
 
-A metric has a name and a value of type `f64`.  There is a single global
-set of metrics which can be set or incremented from any thread.
+# Writing metrics
+
+A "metric" is a named value of type `f64`.  There is a single global set of
+metrics; you can update it from any thread.
 
 ```
 use epimetheus::metric;
@@ -10,55 +12,82 @@ metric!(foobar).set(12.3);
 metric!(foobar).add(0.7);
 ```
 
-If you increment a metric which has never been set, it is
-considered to start from zero.
+If you increment a metric which has never been set, it is considered to
+start from zero.
 
 ```
 # use epimetheus::metric;
 metric!(barqux).add(6.5);
+// now barqux = 6.5
 ```
 
-You can include labels.  A metric's name must be known at compile-time,
-but the label values can be any runtime value which implements `Display`.
-This can be useful, but comes at a performance cost (see notes below).
+## Labels
 
-```
-# use epimetheus::metric;
-# struct User { id: usize, admin: bool }
-let my_user = User { id: 7, admin: true };
-metric!(whizzbang{user=my_user.id, admin=my_user.admin}).add(2.0);
-```
-
-Any rust expression is allowed:
+The base part of the name is fixed statically at at compile-time.  However,
+a metric's name may also include "labels", which are dynamic.
 
 ```
 # use epimetheus::metric;
-metric!(whizzbang{user=1+1, admin=true && false}).add(12.3);
+let user_id = 7;
+metric!(login_attempts{user=user_id}).add(1.0);
 ```
 
-The first time you update a metric, a thread is spawned which acts as a very
-basic HTTP server.  Connect to the server to see the current values of all
-metrics.  Metrics appear in the output after being updated for the first time.
+The label values can be anything which implements `Display`.
+
+```
+# use epimetheus::metric;
+# let user_id = ();
+# let passwd = ();
+# let try_log_in = |_, _| ();
+// enum LoginResult { Success, BadUsername, BadPassword }
+// impl Display for LoginResult { ... }
+
+let result = try_log_in(user_id, passwd);
+metric!(login_attempts{user=user_id, result=result}).add(1.0);
+```
+
+Labels can be useful, but they come at a performance cost (see README).
+
+# Seeing your metrics
+
+You need to call `spawn_http_server()` somewhere near the start of your
+program.  (Personally I do it straight after I initialize the log backend.)
+This will spawn a new thread which will serve metrics over HTTP.
+
+```
+epimetheus::spawn_http_server();
+```
+
+Connect to the server to see the current values of all metrics.  Metrics appear
+in the output after being updated for the first time.
 
 ```text
 $ curl localhost:9898
 barqux 6.5
 foobar 20
-whizzbang{admin="false",user="2"} 12.3
-whizzbang{admin="true",user="7"} 2
+login_attempts{result="Success",user="7"} 1
+login_attempts{user="7"} 1
 ```
 
 By default the HTTP server runs on port 9898, but you can change this by
 setting the `RUST_METRICS_PORT` environment variable.  Tip: If you want to
-specify the metrics port in your application iteself, do this at the start
-of your `main()` function like so:
+specify the metrics port in your application itself, you can do so like this:
 
 ```
 std::env::set_var("RUST_METRICS_PORT", "1234");
+epimetheus::spawn_http_server();
 ```
 
-Make sure you do this _before_ updating any metrics.
+By the way, if you try to update a metric before calling `spawn_http_server()`,
+the update is thrown away silently, and _quickly_.  This means that if you want
+to disable your metrics, you can just omit the call to `spawn_http_server()`
+and all your metric updates become fairly cheap no-ops.
 
+```
+if !opts.no_metrics {
+    epimetheus::spawn_http_server();
+}
+```
 */
 
 use crossbeam_channel::Sender;

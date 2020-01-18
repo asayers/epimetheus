@@ -58,11 +58,10 @@ responses{code="500 Internal Server Error"} 2
 
 ## Performance
 
-* Updating an unlabelled metric (like `my_data_len` above) is very fast.
-  It takes around 30ns on my work machine, around 45ns on my laptop.
-* Updating a labelled metric (like `responses` above) requires allocation
-  and is quite slow - on my machine, it's 5x slower than modifying an
-  unlabelled metric.
+* Updating an unlabelled metric (like `my_data_len` above) is fast (~500ns
+  uncontended, ~5us contended).
+* Updating a labelled metric (like `responses` above) is slower (~1us
+  uncontended, ~10us contended).
 * The HTTP server is extremely dumb and can only handle one client at a time;
   typically this doesn't matter.
 
