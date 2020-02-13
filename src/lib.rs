@@ -36,9 +36,9 @@ The label values can be anything which implements `Display`.
 
 ```
 # use epimetheus::metric;
-# let user_id = ();
-# let passwd = ();
-# let try_log_in = |_, _| ();
+# let user_id = 0;
+# let passwd = 0;
+# let try_log_in = |_, _| 0;
 // enum LoginResult { Success, BadUsername, BadPassword }
 // impl Display for LoginResult { ... }
 
@@ -84,7 +84,9 @@ to disable your metrics, you can just omit the call to `spawn_http_server()`
 and all your metric updates become fairly cheap no-ops.
 
 ```
-if !opts.no_metrics {
+# struct Opts { enable_metrics: bool }
+# let opts = Opts { enable_metrics: false };
+if opts.enable_metrics {
     epimetheus::spawn_http_server();
 }
 ```
