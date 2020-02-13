@@ -228,7 +228,6 @@ fn try_spawn_http_server() -> Result<(), impl std::error::Error> {
     info!("Listening on port {}", port);
 
     let mut events = Events::with_capacity(64);
-    let mut buf = [0; 1024];
     std::thread::spawn(move || loop {
         poll.poll(&mut events, Some(Duration::from_secs(20)))
             .unwrap();
@@ -241,18 +240,29 @@ fn try_spawn_http_server() -> Result<(), impl std::error::Error> {
                 Action::Set(x) => *metrics.entry((metric.name, labels)).or_insert(0.0) = x,
             }
         }
-        // This is the world's simplest HTTP implementation.  It completely
-        // ignores the request, unconditionally sending the same response.
-        // This response comes with no headers or anything - just a body.
-        while let Ok((mut conn, _)) = sock.accept_std() {
-            // We don't care about the request, but some HTTP clients get
-            // upset if you don't at least read it.  Unfortunate.
-            let _ = conn.read(&mut buf).unwrap();
-            writeln!(conn, "HTTP/1.1 200 OK\r\n").unwrap();
-            for ((name, labels), val) in &metrics {
-                writeln!(conn, "{}{} {}", name, labels, val).unwrap();
+        while let Ok((conn, _)) = sock.accept_std() {
+            if let Err(e) = handle_http_client(conn, &metrics) {
+                warn!("{}", e);
             }
         }
     });
     Ok::<(), std::io::Error>(())
+}
+
+/// This is the world's simplest HTTP implementation.  It completely
+/// ignores the request, unconditionally sending the same response.
+/// This response comes with no headers or anything - just a body.
+fn handle_http_client(
+    mut conn: std::net::TcpStream,
+    metrics: &BTreeMap<(&'static str, LabelsDisplay), f64>,
+) -> Result<(), std::io::Error> {
+    // We don't care about the request, but some HTTP clients get
+    // upset if you don't at least read it.  Unfortunate.
+    let mut buf = [0; 128];
+    let _ = conn.read(&mut buf)?;
+    writeln!(conn, "HTTP/1.1 200 OK\r\n")?;
+    for ((name, labels), val) in metrics {
+        writeln!(conn, "{}{} {}", name, labels, val)?;
+    }
+    Ok(())
 }
