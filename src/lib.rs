@@ -102,8 +102,13 @@ use std::io::prelude::*;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::time::Duration;
 
+struct State {
+    chan: Sender<(Metric, Action)>,
+    port: u16,
+}
+
 /// The global update channel.
-static CHAN: OnceCell<Sender<(Metric, Action)>> = OnceCell::new();
+static STATE: OnceCell<State> = OnceCell::new();
 
 /// A named metric;  it has a associated global mutable `f64` value.
 ///
@@ -136,10 +141,10 @@ impl Metric {
 #[inline]
 fn send_chan(x: (Metric, Action)) {
     // If there's no HTTP thread, drop the update
-    if let Some(chan) = CHAN.get() {
+    if let Some(state) = STATE.get() {
         // If the HTTP thread dies then the Receiver will be dropped and
         // send() will return an error.  This is fine, so we ignore it.
-        let _ = chan.send(x);
+        let _ = state.chan.send(x);
     }
 }
 
@@ -191,6 +196,11 @@ impl fmt::Display for LabelsDisplay {
     }
 }
 
+/// Get the port of a running server if it exists.
+pub fn existing_server_port() -> Option<u16> {
+    STATE.get().map(|s| s.port)
+}
+
 pub fn spawn_http_server() {
     if let Err(e) = try_spawn_http_server() {
         warn!("HTTP thread failed to start: {}", e);
@@ -199,9 +209,6 @@ pub fn spawn_http_server() {
 
 fn try_spawn_http_server() -> Result<(), impl std::error::Error> {
     let (tx, rx) = crossbeam_channel::unbounded();
-    CHAN.set(tx)
-        .map_err(|_| ())
-        .expect("run_http_server() was called twice!");
 
     // This thread stores the current value of all the metrics in a map.
     // (We use a BTreeMap so the metrics are nicely sorted when we print them.)
@@ -224,6 +231,10 @@ fn try_spawn_http_server() -> Result<(), impl std::error::Error> {
         .ok()
         .and_then(|x| x.parse::<u16>().ok())
         .unwrap_or(9898);
+    STATE
+        .set(State { chan: tx, port })
+        .map_err(|_| ())
+        .expect("run_http_server() was called twice!");
     let sock = net::TcpListener::bind(&SocketAddr::from((Ipv4Addr::LOCALHOST, port)))?;
     let poll = Poll::new()?;
     poll.register(&sock, Token(0), Ready::readable(), PollOpt::edge())?;
