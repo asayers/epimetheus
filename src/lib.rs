@@ -94,7 +94,6 @@ if opts.enable_metrics {
 
 use crossbeam_channel::Sender;
 use log::*;
-use mio::*;
 use once_cell::sync::OnceCell;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -235,9 +234,12 @@ fn try_spawn_http_server() -> Result<(), impl std::error::Error> {
         .set(State { chan: tx, port })
         .map_err(|_| ())
         .expect("run_http_server() was called twice!");
-    let sock = net::TcpListener::bind(&SocketAddr::from((Ipv4Addr::LOCALHOST, port)))?;
-    let poll = Poll::new()?;
-    poll.register(&sock, Token(0), Ready::readable(), PollOpt::edge())?;
+
+    use mio::{net::TcpListener, Events, Interest, Poll, Token};
+    let mut sock = TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, port)))?;
+    let mut poll = Poll::new()?;
+    poll.registry()
+        .register(&mut sock, Token(0), Interest::READABLE)?;
     info!("Listening on port {}", port);
 
     let mut events = Events::with_capacity(64);
@@ -253,7 +255,7 @@ fn try_spawn_http_server() -> Result<(), impl std::error::Error> {
                 Action::Set(x) => *metrics.entry((metric.name, labels)).or_insert(0.0) = x,
             }
         }
-        while let Ok((conn, _)) = sock.accept_std() {
+        while let Ok((conn, _)) = sock.accept() {
             if let Err(e) = handle_http_client(conn, &metrics) {
                 warn!("{}", e);
             }
@@ -266,13 +268,20 @@ fn try_spawn_http_server() -> Result<(), impl std::error::Error> {
 /// ignores the request, unconditionally sending the same response.
 /// This response comes with no headers or anything - just a body.
 fn handle_http_client(
-    mut conn: std::net::TcpStream,
+    mut conn: mio::net::TcpStream,
     metrics: &BTreeMap<(&'static str, LabelsDisplay), f64>,
 ) -> Result<(), std::io::Error> {
     // We don't care about the request, but some HTTP clients get
     // upset if you don't at least read it.  Unfortunate.
     let mut buf = [0; 128];
-    let _ = conn.read(&mut buf)?;
+    loop {
+        // conn is non-blocking, so we need to retry if we get EAGAIN
+        match conn.read(&mut buf) {
+            Ok(_) => break,
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => (),
+            Err(e) => return Err(e),
+        }
+    }
     writeln!(conn, "HTTP/1.1 200 OK\r\n")?;
     for ((name, labels), val) in metrics {
         writeln!(conn, "{}{} {}", name, labels, val)?;
