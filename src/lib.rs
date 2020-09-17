@@ -92,7 +92,7 @@ if opts.enable_metrics {
 ```
 */
 
-use crossbeam_channel::Sender;
+use crossbeam_channel::{Receiver, Sender};
 use log::*;
 use once_cell::sync::OnceCell;
 use std::collections::BTreeMap;
@@ -205,6 +205,30 @@ pub fn is_running() -> bool {
     STATE.get().is_some()
 }
 
+/// Tracks the current state of the metrics
+struct Tracker {
+    metrics: BTreeMap<(&'static str, LabelsDisplay), f64>,
+    chan: Receiver<(Metric, Action)>,
+}
+
+impl Tracker {
+    fn update(&mut self) {
+        let mut n = 0.;
+        for (metric, action) in self.chan.try_iter() {
+            let labels = LabelsDisplay::new(metric.labels);
+            match action {
+                Action::Inc(x) => *self.metrics.entry((metric.name, labels)).or_insert(0.0) += x,
+                Action::Set(x) => *self.metrics.entry((metric.name, labels)).or_insert(0.0) = x,
+            }
+            n += 1.;
+        }
+        let total_updates = ("epimetheus_total_updates", LabelsDisplay::new(vec![]));
+        let total_flushes = ("epimetheus_total_flushes", LabelsDisplay::new(vec![]));
+        *self.metrics.entry(total_updates).or_insert(0.) += n;
+        *self.metrics.entry(total_flushes).or_insert(0.) += 1.;
+    }
+}
+
 pub fn spawn_http_server() {
     if let Err(e) = try_spawn_http_server() {
         warn!("HTTP thread failed to start: {}", e);
@@ -216,7 +240,10 @@ fn try_spawn_http_server() -> Result<(), Box<dyn std::error::Error>> {
 
     // This thread stores the current value of all the metrics in a map.
     // (We use a BTreeMap so the metrics are nicely sorted when we print them.)
-    let mut metrics = BTreeMap::<(&'static str, LabelsDisplay), f64>::default();
+    let mut tracker = Tracker {
+        metrics: BTreeMap::default(),
+        chan: rx,
+    };
 
     // We're going to bind a socket and listen for incoming connections from
     // HTTP clients.  When we get a connection, we'll:
@@ -246,27 +273,14 @@ fn try_spawn_http_server() -> Result<(), Box<dyn std::error::Error>> {
         .register(&mut sock, Token(0), Interest::READABLE)?;
     info!("Listening on port {}", port);
 
-    let total_updates = ("epimetheus_total_updates", LabelsDisplay::new(vec![]));
-    let total_flushes = ("epimetheus_total_flushes", LabelsDisplay::new(vec![]));
-
     let mut events = Events::with_capacity(64);
     std::thread::spawn(move || loop {
         poll.poll(&mut events, Some(Duration::from_secs(20)))
             .unwrap();
         // No point reading `events` - there's only one thing it could be.
-        let mut n = 0.;
-        for (metric, action) in rx.try_iter() {
-            let labels = LabelsDisplay::new(metric.labels);
-            match action {
-                Action::Inc(x) => *metrics.entry((metric.name, labels)).or_insert(0.0) += x,
-                Action::Set(x) => *metrics.entry((metric.name, labels)).or_insert(0.0) = x,
-            }
-            n += 1.;
-        }
-        metrics[&total_updates] += n;
-        metrics[&total_flushes] += 1.;
+        tracker.update();
         while let Ok((conn, _)) = sock.accept() {
-            if let Err(e) = handle_http_client(conn, &metrics) {
+            if let Err(e) = handle_http_client(conn, &tracker.metrics) {
                 warn!("{}", e);
             }
         }
