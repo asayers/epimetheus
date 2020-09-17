@@ -254,7 +254,6 @@ fn try_spawn_http_server() -> Result<(), Box<dyn std::error::Error>> {
         poll.poll(&mut events, Some(Duration::from_secs(20)))
             .unwrap();
         // No point reading `events` - there's only one thing it could be.
-        events.clear();
         let mut n = 0.;
         for (metric, action) in rx.try_iter() {
             let labels = LabelsDisplay::new(metric.labels);
