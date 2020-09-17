@@ -209,6 +209,8 @@ pub fn is_running() -> bool {
 
 /// Tracks the current state of the metrics
 struct Tracker {
+    /// Stores the current value of all the metrics in a map.  (We use a
+    /// BTreeMap so the metrics are nicely sorted when we print them.)
     metrics: BTreeMap<(&'static str, LabelsDisplay), f64>,
     chan: Receiver<(Metric, Action)>,
 }
@@ -237,15 +239,28 @@ pub fn spawn_http_server() {
     }
 }
 
-fn try_spawn_http_server() -> Result<(), Box<dyn std::error::Error>> {
+fn init_state() -> Result<(), Box<dyn std::error::Error>> {
     let (tx, rx) = crossbeam_channel::unbounded();
+    let port = std::env::var("RUST_METRICS_PORT")
+        .ok()
+        .and_then(|x| x.parse::<u16>().ok())
+        .unwrap_or(9898);
+    let state = State {
+        chan: tx,
+        port,
+        tracker: Mutex::new(Tracker {
+            metrics: BTreeMap::default(),
+            chan: rx,
+        }),
+    };
+    STATE
+        .set(state)
+        .map_err(|_| "epimetheus server is already running.")?;
+    Ok(())
+}
 
-    // This thread stores the current value of all the metrics in a map.
-    // (We use a BTreeMap so the metrics are nicely sorted when we print them.)
-    let tracker = Mutex::new(Tracker {
-        metrics: BTreeMap::default(),
-        chan: rx,
-    });
+fn try_spawn_http_server() -> Result<(), Box<dyn std::error::Error>> {
+    init_state()?;
 
     // We're going to bind a socket and listen for incoming connections from
     // HTTP clients.  When we get a connection, we'll:
@@ -260,19 +275,8 @@ fn try_spawn_http_server() -> Result<(), Box<dyn std::error::Error>> {
     // a memory leak and - worse - the metric update latency would suffer.)
     // Therefore we set a timeout while we wait, and drain the channel when
     // someone connects or a timeout occurs.
-    let port = std::env::var("RUST_METRICS_PORT")
-        .ok()
-        .and_then(|x| x.parse::<u16>().ok())
-        .unwrap_or(9898);
-    STATE
-        .set(State {
-            chan: tx,
-            port,
-            tracker,
-        })
-        .map_err(|_| "epimetheus server is already running.")?;
-
     use mio::{net::TcpListener, Events, Interest, Poll, Token};
+    let port = STATE.get().unwrap().port;
     let mut sock = TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, port)))?;
     let mut poll = Poll::new()?;
     poll.registry()
