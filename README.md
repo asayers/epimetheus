@@ -52,7 +52,7 @@ responses{code="500 Internal Server Error"} 2
 * Updating metrics is fast (...mostly.  See below.)
 * The port number can be customised via the `RUST_METRICS_PORT` environment
   variable.
-* The code is very readable - around 100 sloc.  [Take a
+* The code is very readable - under 200 sloc.  [Take a
   look!](https://docs.rs/epimetheus/latest/src/epimetheus/lib.rs.html)
 * Public domain.
 
