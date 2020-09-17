@@ -97,7 +97,7 @@ use log::*;
 use once_cell::sync::Lazy;
 use std::collections::BTreeMap;
 use std::io::prelude::*;
-use std::net::{Ipv4Addr, SocketAddr};
+use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::sync::Mutex;
 use std::time::Duration;
 use std::{fmt, thread};
@@ -268,22 +268,15 @@ fn try_spawn_http_server() -> Result<(), Box<dyn std::error::Error>> {
     // a memory leak and - worse - the metric update latency would suffer.)
     // Therefore we set a timeout while we wait, and drain the channel when
     // someone connects or a timeout occurs.
-    use mio::{net::TcpListener, Events, Interest, Poll, Token};
     let port = STATE.port;
-    let mut sock = TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, port)))?;
-    let mut poll = Poll::new()?;
-    poll.registry()
-        .register(&mut sock, Token(0), Interest::READABLE)?;
+    let sock = TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
     info!("Listening on port {}", port);
 
-    let mut events = Events::with_capacity(64);
     thread::spawn(move || loop {
-        poll.poll(&mut events, None).unwrap();
-        // No point reading `events` - there's only one thing it could be.
-        let mut tracker = STATE.tracker.lock().unwrap();
-        tracker.update();
-        while let Ok((conn, _)) = sock.accept() {
-            if let Err(e) = handle_http_client(conn, &tracker.metrics) {
+        for conn in sock.incoming() {
+            let mut tracker = STATE.tracker.lock().unwrap();
+            tracker.update();
+            if let Err(e) = conn.and_then(|conn| handle_http_client(conn, &tracker.metrics)) {
                 warn!("{}", e);
             }
         }
@@ -295,7 +288,7 @@ fn try_spawn_http_server() -> Result<(), Box<dyn std::error::Error>> {
 /// ignores the request, unconditionally sending the same response.
 /// This response comes with no headers or anything - just a body.
 fn handle_http_client(
-    mut conn: mio::net::TcpStream,
+    mut conn: TcpStream,
     metrics: &BTreeMap<(&'static str, LabelsDisplay), f64>,
 ) -> Result<(), std::io::Error> {
     // We don't care about the request, but some HTTP clients get
