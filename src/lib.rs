@@ -246,19 +246,26 @@ fn try_spawn_http_server() -> Result<(), Box<dyn std::error::Error>> {
         .register(&mut sock, Token(0), Interest::READABLE)?;
     info!("Listening on port {}", port);
 
+    let total_updates = ("epimetheus_total_updates", LabelsDisplay::new(vec![]));
+    let total_flushes = ("epimetheus_total_flushes", LabelsDisplay::new(vec![]));
+
     let mut events = Events::with_capacity(64);
     std::thread::spawn(move || loop {
         poll.poll(&mut events, Some(Duration::from_secs(20)))
             .unwrap();
         // No point reading `events` - there's only one thing it could be.
         events.clear();
+        let mut n = 0.;
         for (metric, action) in rx.try_iter() {
             let labels = LabelsDisplay::new(metric.labels);
             match action {
                 Action::Inc(x) => *metrics.entry((metric.name, labels)).or_insert(0.0) += x,
                 Action::Set(x) => *metrics.entry((metric.name, labels)).or_insert(0.0) = x,
             }
+            n += 1.;
         }
+        metrics[&total_updates] += n;
+        metrics[&total_flushes] += 1.;
         while let Ok((conn, _)) = sock.accept() {
             if let Err(e) = handle_http_client(conn, &metrics) {
                 warn!("{}", e);
