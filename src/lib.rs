@@ -317,3 +317,18 @@ fn handle_http_client(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::*;
+
+    #[test]
+    fn test_non_http() -> Result<(), Box<dyn std::error::Error>> {
+        metric!(foo).set(1.0);
+        metric!(bar).add(1.0);
+        assert_eq!(query().find(|(k, _)| k == "foo").map(|x| x.1), Some(1.0));
+        assert!(query().find(|(k, _)| k == "bar").map(|x| x.1).unwrap() >= 1.0);
+        assert_eq!(query().find(|(k, _)| k == "qux"), None);
+        Ok(())
+    }
+}
