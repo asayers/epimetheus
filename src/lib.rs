@@ -96,11 +96,11 @@ use crossbeam_channel::{Receiver, Sender};
 use log::*;
 use once_cell::sync::OnceCell;
 use std::collections::BTreeMap;
-use std::fmt;
 use std::io::prelude::*;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Mutex;
 use std::time::Duration;
+use std::{fmt, thread};
 
 struct State {
     chan: Sender<(Metric, Action)>,
@@ -256,6 +256,10 @@ fn init_state() -> Result<(), Box<dyn std::error::Error>> {
     STATE
         .set(state)
         .map_err(|_| "epimetheus server is already running.")?;
+    thread::spawn(move || loop {
+        STATE.get().unwrap().tracker.lock().unwrap().update();
+        thread::sleep(Duration::from_secs(20));
+    });
     Ok(())
 }
 
@@ -284,9 +288,8 @@ fn try_spawn_http_server() -> Result<(), Box<dyn std::error::Error>> {
     info!("Listening on port {}", port);
 
     let mut events = Events::with_capacity(64);
-    std::thread::spawn(move || loop {
-        poll.poll(&mut events, Some(Duration::from_secs(20)))
-            .unwrap();
+    thread::spawn(move || loop {
+        poll.poll(&mut events, None).unwrap();
         // No point reading `events` - there's only one thing it could be.
         let mut tracker = STATE.get().unwrap().tracker.lock().unwrap();
         tracker.update();
