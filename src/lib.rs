@@ -200,6 +200,11 @@ pub fn existing_server_port() -> Option<u16> {
     STATE.get().map(|s| s.port)
 }
 
+/// Check if there is an instance currently running.
+pub fn is_running() -> bool {
+    STATE.get().is_some()
+}
+
 pub fn spawn_http_server() {
     if let Err(e) = try_spawn_http_server() {
         warn!("HTTP thread failed to start: {}", e);
