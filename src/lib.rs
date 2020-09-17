@@ -151,13 +151,13 @@ fn send_chan(x: (Metric, Action)) {
 #[macro_export]
 macro_rules! metric {
     ($name:ident) => {
-        epimetheus::Metric {
+        $crate::Metric {
             name: stringify!($name),
             labels: Vec::new(),
         }
     };
     ($name:ident{$($key:ident = $val:expr),*}) => {
-        epimetheus::Metric {
+        $crate::Metric {
             name: stringify!($name),
             labels: vec![$((stringify!($key), Box::new($val))),*],
         }
