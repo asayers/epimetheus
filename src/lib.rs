@@ -273,26 +273,25 @@ pub fn query() -> impl Iterator<Item = (String, f64)> {
 /// epimetheus::spawn_http_server();
 /// ```
 pub fn spawn_http_server() {
-    if let Err(e) = try_spawn_http_server() {
-        warn!("HTTP thread failed to start: {}", e);
-    }
-}
-
-fn try_spawn_http_server() -> Result<(), Box<dyn std::error::Error>> {
-    // We're going to bind a socket and listen for incoming connections from
-    // HTTP clients.  When we get a connection, we'll:
-    //
-    // 1. drain any updates from the channel and apply them to the local
-    //    metrics map; and then
-    // 2. render the map to prometheus exposition format and send it to
-    //    the client.
     let port = std::env::var("RUST_METRICS_PORT")
         .ok()
         .and_then(|x| x.parse::<u16>().ok())
         .unwrap_or(9898);
+    if let Err(e) = try_spawn_http_server_on(port) {
+        warn!("HTTP thread failed to start: {}", e);
+    }
+}
+
+/// Bind a socket and listen for incoming connections from HTTP clients.
+/// When we get a connection, we:
+///
+/// 1. drain any updates from the channel and apply them to the global
+///    metrics map; then
+/// 2. render the map to prometheus exposition format and send it to
+///    the client.
+fn try_spawn_http_server_on(port: u16) -> std::io::Result<()> {
     let sock = TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
     info!("Listening on port {}", port);
-
     thread::spawn(move || loop {
         for conn in sock.incoming() {
             let mut tracker = STATE.tracker.lock().unwrap();
