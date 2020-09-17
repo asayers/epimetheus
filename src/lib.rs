@@ -211,7 +211,7 @@ pub fn spawn_http_server() {
     }
 }
 
-fn try_spawn_http_server() -> Result<(), impl std::error::Error> {
+fn try_spawn_http_server() -> Result<(), Box<dyn std::error::Error>> {
     let (tx, rx) = crossbeam_channel::unbounded();
 
     // This thread stores the current value of all the metrics in a map.
@@ -237,8 +237,7 @@ fn try_spawn_http_server() -> Result<(), impl std::error::Error> {
         .unwrap_or(9898);
     STATE
         .set(State { chan: tx, port })
-        .map_err(|_| ())
-        .expect("run_http_server() was called twice!");
+        .map_err(|_| "epimetheus server is already running.")?;
 
     use mio::{net::TcpListener, Events, Interest, Poll, Token};
     let mut sock = TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, port)))?;
@@ -266,7 +265,7 @@ fn try_spawn_http_server() -> Result<(), impl std::error::Error> {
             }
         }
     });
-    Ok::<(), std::io::Error>(())
+    Ok(())
 }
 
 /// This is the world's simplest HTTP implementation.  It completely
