@@ -44,6 +44,10 @@ responses{code="404 Not Found"} 587
 responses{code="500 Internal Server Error"} 2
 ```
 
+Your program can also call `epimetheus::query()` to inspect its own metrics.
+If you only plan to access the metrics this way, you can skip the call to
+`spawn_http_server()`.
+
 ## Features
 
 * Multi-threaded OK!  Everyone shares the same set of metrics.
