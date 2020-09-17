@@ -109,7 +109,6 @@ use std::{fmt, thread};
 
 struct State {
     chan: Sender<(Metric, Action)>,
-    port: u16,
     tracker: Mutex<Tracker>,
 }
 
@@ -263,13 +262,8 @@ pub fn spawn_http_server() {
 
 fn init_state() -> State {
     let (tx, rx) = crossbeam_channel::unbounded();
-    let port = std::env::var("RUST_METRICS_PORT")
-        .ok()
-        .and_then(|x| x.parse::<u16>().ok())
-        .unwrap_or(9898);
     let state = State {
         chan: tx,
-        port,
         tracker: Mutex::new(Tracker {
             metrics: BTreeMap::default(),
             chan: rx,
@@ -297,7 +291,10 @@ fn try_spawn_http_server() -> Result<(), Box<dyn std::error::Error>> {
     // a memory leak and - worse - the metric update latency would suffer.)
     // Therefore we set a timeout while we wait, and drain the channel when
     // someone connects or a timeout occurs.
-    let port = STATE.port;
+    let port = std::env::var("RUST_METRICS_PORT")
+        .ok()
+        .and_then(|x| x.parse::<u16>().ok())
+        .unwrap_or(9898);
     let sock = TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
     info!("Listening on port {}", port);
 
