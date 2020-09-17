@@ -94,7 +94,7 @@ if opts.enable_metrics {
 
 use crossbeam_channel::{Receiver, Sender};
 use log::*;
-use once_cell::sync::OnceCell;
+use once_cell::sync::Lazy;
 use std::collections::BTreeMap;
 use std::io::prelude::*;
 use std::net::{Ipv4Addr, SocketAddr};
@@ -109,7 +109,7 @@ struct State {
 }
 
 /// The global update channel.
-static STATE: OnceCell<State> = OnceCell::new();
+static STATE: Lazy<State> = Lazy::new(|| init_state());
 
 /// A named metric;  it has a associated global mutable `f64` value.
 ///
@@ -142,11 +142,9 @@ impl Metric {
 #[inline]
 fn send_chan(x: (Metric, Action)) {
     // If there's no HTTP thread, drop the update
-    if let Some(state) = STATE.get() {
-        // If the HTTP thread dies then the Receiver will be dropped and
-        // send() will return an error.  This is fine, so we ignore it.
-        let _ = state.chan.send(x);
-    }
+    // If the HTTP thread dies then the Receiver will be dropped and
+    // send() will return an error.  This is fine, so we ignore it.
+    let _ = STATE.chan.send(x);
 }
 
 /// Refer to a metric.
@@ -199,12 +197,7 @@ impl fmt::Display for LabelsDisplay {
 
 /// Get the port of a running server if it exists.
 pub fn existing_server_port() -> Option<u16> {
-    STATE.get().map(|s| s.port)
-}
-
-/// Check if there is an instance currently running.
-pub fn is_running() -> bool {
-    STATE.get().is_some()
+    Some(STATE.port)
 }
 
 /// Tracks the current state of the metrics
@@ -239,7 +232,7 @@ pub fn spawn_http_server() {
     }
 }
 
-fn init_state() -> Result<(), Box<dyn std::error::Error>> {
+fn init_state() -> State {
     let (tx, rx) = crossbeam_channel::unbounded();
     let port = std::env::var("RUST_METRICS_PORT")
         .ok()
@@ -253,19 +246,15 @@ fn init_state() -> Result<(), Box<dyn std::error::Error>> {
             chan: rx,
         }),
     };
-    STATE
-        .set(state)
-        .map_err(|_| "epimetheus server is already running.")?;
     thread::spawn(move || loop {
-        STATE.get().unwrap().tracker.lock().unwrap().update();
+        // We sleep first to avoid init_state() recursing
         thread::sleep(Duration::from_secs(20));
+        STATE.tracker.lock().unwrap().update();
     });
-    Ok(())
+    state
 }
 
 fn try_spawn_http_server() -> Result<(), Box<dyn std::error::Error>> {
-    init_state()?;
-
     // We're going to bind a socket and listen for incoming connections from
     // HTTP clients.  When we get a connection, we'll:
     //
@@ -280,7 +269,7 @@ fn try_spawn_http_server() -> Result<(), Box<dyn std::error::Error>> {
     // Therefore we set a timeout while we wait, and drain the channel when
     // someone connects or a timeout occurs.
     use mio::{net::TcpListener, Events, Interest, Poll, Token};
-    let port = STATE.get().unwrap().port;
+    let port = STATE.port;
     let mut sock = TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, port)))?;
     let mut poll = Poll::new()?;
     poll.registry()
@@ -291,7 +280,7 @@ fn try_spawn_http_server() -> Result<(), Box<dyn std::error::Error>> {
     thread::spawn(move || loop {
         poll.poll(&mut events, None).unwrap();
         // No point reading `events` - there's only one thing it could be.
-        let mut tracker = STATE.get().unwrap().tracker.lock().unwrap();
+        let mut tracker = STATE.tracker.lock().unwrap();
         tracker.update();
         while let Ok((conn, _)) = sock.accept() {
             if let Err(e) = handle_http_client(conn, &tracker.metrics) {
