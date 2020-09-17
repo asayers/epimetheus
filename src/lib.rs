@@ -112,8 +112,26 @@ struct State {
     tracker: Mutex<Tracker>,
 }
 
-/// The global update channel.
-static STATE: Lazy<State> = Lazy::new(|| init_state());
+static STATE: Lazy<State> = Lazy::new(|| {
+    let (tx, rx) = crossbeam_channel::unbounded();
+    let state = State {
+        chan: tx,
+        tracker: Mutex::new(Tracker {
+            metrics: BTreeMap::default(),
+            chan: rx,
+        }),
+    };
+    // We want to ensure that the channel is regularly drained, even when
+    // there are no new connections coming in.  (Otherwise, we'd have a
+    // memory leak and - worse - the metric update latency would suffer.)
+    // Therefore we spawn a thread which regularly drains the channel.
+    thread::spawn(move || loop {
+        // We sleep first to avoid recursing
+        thread::sleep(Duration::from_secs(20));
+        STATE.tracker.lock().unwrap().update();
+    });
+    state
+});
 
 /// A named metric;  it has a associated global mutable `f64` value.
 ///
@@ -260,23 +278,6 @@ pub fn spawn_http_server() {
     }
 }
 
-fn init_state() -> State {
-    let (tx, rx) = crossbeam_channel::unbounded();
-    let state = State {
-        chan: tx,
-        tracker: Mutex::new(Tracker {
-            metrics: BTreeMap::default(),
-            chan: rx,
-        }),
-    };
-    thread::spawn(move || loop {
-        // We sleep first to avoid init_state() recursing
-        thread::sleep(Duration::from_secs(20));
-        STATE.tracker.lock().unwrap().update();
-    });
-    state
-}
-
 fn try_spawn_http_server() -> Result<(), Box<dyn std::error::Error>> {
     // We're going to bind a socket and listen for incoming connections from
     // HTTP clients.  When we get a connection, we'll:
@@ -285,12 +286,6 @@ fn try_spawn_http_server() -> Result<(), Box<dyn std::error::Error>> {
     //    metrics map; and then
     // 2. render the map to prometheus exposition format and send it to
     //    the client.
-    //
-    // However, we want to ensure that the channel is regularly drained, even
-    // when there are no new connections coming in.  (Otherwise, we'd have
-    // a memory leak and - worse - the metric update latency would suffer.)
-    // Therefore we set a timeout while we wait, and drain the channel when
-    // someone connects or a timeout occurs.
     let port = std::env::var("RUST_METRICS_PORT")
         .ok()
         .and_then(|x| x.parse::<u16>().ok())
