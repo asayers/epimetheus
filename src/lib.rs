@@ -200,11 +200,6 @@ impl fmt::Display for LabelsDisplay {
     }
 }
 
-/// Get the port of a running server if it exists.
-pub fn existing_server_port() -> Option<u16> {
-    Some(STATE.port)
-}
-
 /// Tracks the current state of the metrics
 struct Tracker {
     /// Stores the current value of all the metrics in a map.  (We use a
