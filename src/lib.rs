@@ -145,6 +145,8 @@ type Labels = Vec<(&'static str, Box<dyn fmt::Display + Send>)>;
 enum Action {
     Inc(f64),
     Set(f64),
+    Min(f64),
+    Max(f64),
 }
 
 impl Metric {
@@ -158,6 +160,20 @@ impl Metric {
     #[inline]
     pub fn add(self, x: f64) {
         send_chan((self, Action::Inc(x)));
+    }
+
+    /// Set the metric to the specified value if it is smaller than the
+    /// current value.
+    #[inline]
+    pub fn min(self, x: f64) {
+        send_chan((self, Action::Min(x)));
+    }
+
+    /// Set the metric to the specified value if it is larger than the
+    /// current value.
+    #[inline]
+    pub fn max(self, x: f64) {
+        send_chan((self, Action::Max(x)));
     }
 }
 
@@ -230,9 +246,12 @@ impl Tracker {
         let mut n = 0.;
         for (metric, action) in self.chan.try_iter() {
             let labels = LabelsDisplay::new(metric.labels);
+            let entry = self.metrics.entry((metric.name, labels)).or_insert(0.0);
             match action {
-                Action::Inc(x) => *self.metrics.entry((metric.name, labels)).or_insert(0.0) += x,
-                Action::Set(x) => *self.metrics.entry((metric.name, labels)).or_insert(0.0) = x,
+                Action::Inc(x) => *entry += x,
+                Action::Set(x) => *entry = x,
+                Action::Min(x) => *entry = entry.min(x),
+                Action::Max(x) => *entry = entry.max(x),
             }
             n += 1.;
         }
