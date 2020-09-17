@@ -164,7 +164,7 @@ macro_rules! metric {
     };
 }
 
-#[derive(PartialEq, Eq, PartialOrd, Ord)]
+#[derive(PartialEq, Eq, PartialOrd, Ord, Clone)]
 struct LabelsDisplay(BTreeMap<&'static str, String>);
 impl LabelsDisplay {
     fn new(labels: Labels) -> LabelsDisplay {
@@ -224,6 +224,15 @@ impl Tracker {
         *self.metrics.entry(total_updates).or_insert(0.) += n;
         *self.metrics.entry(total_flushes).or_insert(0.) += 1.;
     }
+}
+
+pub fn query() -> impl Iterator<Item = (String, f64)> {
+    let mut tracker = STATE.tracker.lock().unwrap();
+    tracker.update();
+    let metrics = tracker.metrics.clone();
+    metrics
+        .into_iter()
+        .map(|((name, labels), val)| (format!("{}{}", name, labels), val))
 }
 
 pub fn spawn_http_server() {
