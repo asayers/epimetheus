@@ -50,9 +50,33 @@ Labels can be useful, but they come at a performance cost (see README).
 
 # Seeing your metrics
 
-You need to call `spawn_http_server()` somewhere near the start of your
-program.  (Personally I do it straight after I initialize the log backend.)
-This will spawn a new thread which will serve metrics over HTTP.
+## ...via a function call
+
+You can call `query()` to see the current value of the metrics:
+
+```
+# use epimetheus::metric;
+# metric!(foobar).set(12.3);
+# metric!(foobar).add(0.7);
+# metric!(barqux).set(6.5);
+# metric!(login_attempts{result="Success",user=7}).set(1.);
+# metric!(login_attempts{user=7}).set(1.);
+let mut metrics = epimetheus::query();
+assert_eq!(metrics.next(), Some(("barqux".to_string(), 6.5)));
+assert_eq!(metrics.next(), Some(("epimetheus_total_flushes".to_string(), 1.)));
+assert_eq!(metrics.next(), Some(("epimetheus_total_updates".to_string(), 5.)));
+assert_eq!(metrics.next(), Some(("foobar".to_string(), 13.)));
+assert_eq!(metrics.next(), Some(("login_attempts{result=\"Success\",user=\"7\"}".to_string(), 1.)));
+assert_eq!(metrics.next(), Some(("login_attempts{user=\"7\"}".to_string(), 1.)));
+```
+
+Note the "epimetheus_*" lines: these are metrics exposed by epimetheus itself.
+
+## ...via HTTP
+
+If you want to view the metrics externally, you should call
+`spawn_http_server()`.  This will spawn a new thread which will serve metrics
+over HTTP.
 
 ```
 epimetheus::spawn_http_server();
@@ -64,32 +88,13 @@ in the output after being updated for the first time.
 ```text
 $ curl localhost:9898
 barqux 6.5
-foobar 20
+epimetheus_total_flushes 2
+epimetheus_total_updates 5
+foobar 13
 login_attempts{result="Success",user="7"} 1
 login_attempts{user="7"} 1
 ```
 
-By default the HTTP server runs on port 9898, but you can change this by
-setting the `RUST_METRICS_PORT` environment variable.  Tip: If you want to
-specify the metrics port in your application itself, you can do so like this:
-
-```
-std::env::set_var("RUST_METRICS_PORT", "1234");
-epimetheus::spawn_http_server();
-```
-
-By the way, if you try to update a metric before calling `spawn_http_server()`,
-the update is thrown away silently, and _quickly_.  This means that if you want
-to disable your metrics, you can just omit the call to `spawn_http_server()`
-and all your metric updates become fairly cheap no-ops.
-
-```
-# struct Opts { enable_metrics: bool }
-# let opts = Opts { enable_metrics: false };
-if opts.enable_metrics {
-    epimetheus::spawn_http_server();
-}
-```
 */
 
 use crossbeam_channel::{Receiver, Sender};
@@ -226,6 +231,16 @@ impl Tracker {
     }
 }
 
+/// Get the current state of the metrics.
+///
+/// ```
+/// use epimetheus::metric;
+/// metric!(a_metric).set(42.0);
+/// assert_eq!(
+///     epimetheus::query().next(),
+///     Some(("a_metric".to_string(), 42.0))
+/// );
+/// ```
 pub fn query() -> impl Iterator<Item = (String, f64)> {
     let mut tracker = STATE.tracker.lock().unwrap();
     tracker.update();
@@ -235,6 +250,16 @@ pub fn query() -> impl Iterator<Item = (String, f64)> {
         .map(|((name, labels), val)| (format!("{}{}", name, labels), val))
 }
 
+/// Spawn a thread which serves metrics over HTTP.
+///
+/// By default the HTTP server runs on port 9898, but you can change this by
+/// setting the `RUST_METRICS_PORT` environment variable.  Tip: If you want to
+/// specify the metrics port in your application itself, you can do so like this:
+///
+/// ```
+/// std::env::set_var("RUST_METRICS_PORT", "1234");
+/// epimetheus::spawn_http_server();
+/// ```
 pub fn spawn_http_server() {
     if let Err(e) = try_spawn_http_server() {
         warn!("HTTP thread failed to start: {}", e);
