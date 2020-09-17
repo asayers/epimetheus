@@ -99,11 +99,13 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::io::prelude::*;
 use std::net::{Ipv4Addr, SocketAddr};
+use std::sync::Mutex;
 use std::time::Duration;
 
 struct State {
     chan: Sender<(Metric, Action)>,
     port: u16,
+    tracker: Mutex<Tracker>,
 }
 
 /// The global update channel.
@@ -240,10 +242,10 @@ fn try_spawn_http_server() -> Result<(), Box<dyn std::error::Error>> {
 
     // This thread stores the current value of all the metrics in a map.
     // (We use a BTreeMap so the metrics are nicely sorted when we print them.)
-    let mut tracker = Tracker {
+    let tracker = Mutex::new(Tracker {
         metrics: BTreeMap::default(),
         chan: rx,
-    };
+    });
 
     // We're going to bind a socket and listen for incoming connections from
     // HTTP clients.  When we get a connection, we'll:
@@ -263,7 +265,11 @@ fn try_spawn_http_server() -> Result<(), Box<dyn std::error::Error>> {
         .and_then(|x| x.parse::<u16>().ok())
         .unwrap_or(9898);
     STATE
-        .set(State { chan: tx, port })
+        .set(State {
+            chan: tx,
+            port,
+            tracker,
+        })
         .map_err(|_| "epimetheus server is already running.")?;
 
     use mio::{net::TcpListener, Events, Interest, Poll, Token};
@@ -278,6 +284,7 @@ fn try_spawn_http_server() -> Result<(), Box<dyn std::error::Error>> {
         poll.poll(&mut events, Some(Duration::from_secs(20)))
             .unwrap();
         // No point reading `events` - there's only one thing it could be.
+        let mut tracker = STATE.get().unwrap().tracker.lock().unwrap();
         tracker.update();
         while let Ok((conn, _)) = sock.accept() {
             if let Err(e) = handle_http_client(conn, &tracker.metrics) {
