@@ -311,15 +311,17 @@ pub fn spawn_http_server() {
 fn try_spawn_http_server_on(port: u16) -> std::io::Result<()> {
     let sock = TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
     info!("Listening on port {}", port);
-    thread::spawn(move || loop {
-        for conn in sock.incoming() {
-            let mut tracker = STATE.tracker.lock().unwrap();
-            tracker.update();
-            if let Err(e) = conn.and_then(|conn| handle_http_client(conn, &tracker.metrics)) {
-                warn!("{}", e);
+    std::thread::Builder::new()
+        .name("epimetheus".into())
+        .spawn(move || loop {
+            for conn in sock.incoming() {
+                let mut tracker = STATE.tracker.lock().unwrap();
+                tracker.update();
+                if let Err(e) = conn.and_then(|conn| handle_http_client(conn, &tracker.metrics)) {
+                    warn!("{}", e);
+                }
             }
-        }
-    });
+        })?;
     Ok(())
 }
 
