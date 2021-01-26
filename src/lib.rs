@@ -125,11 +125,14 @@ static STATE: Lazy<State> = Lazy::new(|| {
     // there are no new connections coming in.  (Otherwise, we'd have a
     // memory leak and - worse - the metric update latency would suffer.)
     // Therefore we spawn a thread which regularly drains the channel.
-    thread::spawn(move || loop {
-        // We sleep first to avoid recursing
-        thread::sleep(Duration::from_secs(20));
-        STATE.tracker.lock().unwrap().update();
-    });
+    thread::Builder::new()
+        .name("epimetheus-drainer".into())
+        .spawn(move || loop {
+            // We sleep first to avoid recursing
+            thread::sleep(Duration::from_secs(20));
+            STATE.tracker.lock().unwrap().update();
+        })
+        .expect("Failed to spawn drainer thread");
     state
 });
 
@@ -312,7 +315,7 @@ fn try_spawn_http_server_on(port: u16) -> std::io::Result<()> {
     let sock = TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
     info!("Listening on port {}", port);
     std::thread::Builder::new()
-        .name("epimetheus".into())
+        .name("epimetheus-http".into())
         .spawn(move || loop {
             for conn in sock.incoming() {
                 let mut tracker = STATE.tracker.lock().unwrap();
