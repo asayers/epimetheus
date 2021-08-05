@@ -10,9 +10,9 @@ repository = "https://git.sr.ht/~asayers/epimetheus"
 keywords = ["prometheus", "metrics"]
 
 [dependencies]
-crossbeam-channel = "0.4"
+crossbeam-channel = "0.5"
 log = "0.4"
-once_cell = "1.4"
+once_cell = "1.8"
 
 [dev-dependencies]
-env_logger = "0.7"
+env_logger = "0.9"
