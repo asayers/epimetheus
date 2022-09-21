@@ -98,7 +98,7 @@ login_attempts{user="7"} 1
 */
 
 use crossbeam_channel::{Receiver, Sender};
-use log::*;
+use tracing::*;
 use once_cell::sync::Lazy;
 use std::collections::BTreeMap;
 use std::io::prelude::*;
