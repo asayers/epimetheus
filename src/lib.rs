@@ -332,20 +332,30 @@ fn try_spawn_http_server_on(port: u16) -> std::io::Result<()> {
 /// ignores the request, unconditionally sending the same response.
 /// This response comes with no headers or anything - just a body.
 fn handle_http_client(
-    mut conn: TcpStream,
+    conn: TcpStream,
     metrics: &BTreeMap<(&'static str, LabelsDisplay), f64>,
 ) -> Result<(), std::io::Error> {
-    // We don't care about the request, but some HTTP clients get
-    // upset if you don't at least read it.  Unfortunate.
-    let mut buf = [0; 128];
-    loop {
-        // conn is non-blocking, so we need to retry if we get EAGAIN
-        match conn.read(&mut buf) {
-            Ok(_) => break,
+    // We don't care about the request, but some HTTP clients get upset if you
+    // don't at least read it.  Unfortunate.
+    //
+    // HTTP clients keep connection open: to know when to stop reading, you have
+    // to look for \r\n\r\n in the stream. We do this below.
+    let mut conn = std::io::BufReader::with_capacity(128, conn);
+    let mut progress = 0;
+    for b in std::io::Read::by_ref(&mut conn).bytes() {
+        match b {
+            Ok(b) => match progress {
+                0 if b == b'\r' => progress = 1,
+                1 if b == b'\n' => progress = 2,
+                2 if b == b'\r' => progress = 3,
+                3 if b == b'\n' => break,
+                _ => progress = 0,
+            },
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => (),
             Err(e) => return Err(e),
         }
     }
+    let mut conn = conn.into_inner();
     writeln!(conn, "HTTP/1.1 200 OK\r\n")?;
     for ((name, labels), val) in metrics {
         writeln!(conn, "{}{} {}", name, labels, val)?;
