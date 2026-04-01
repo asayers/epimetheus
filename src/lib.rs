@@ -303,12 +303,15 @@ impl Tracker {
 /// );
 /// ```
 pub fn query() -> impl Iterator<Item = (String, f64)> {
-    let mut tracker = STATE.tracker.lock().unwrap();
-    tracker.update();
-    let metrics = tracker.metrics.clone();
-    metrics
+    get_metrics()
         .into_iter()
         .map(|(metric, val)| (metric.prometheus().to_string(), val))
+}
+
+fn get_metrics() -> BTreeMap<PreparedMetric, f64> {
+    let mut tracker = STATE.tracker.lock().unwrap();
+    tracker.update();
+    tracker.metrics.clone()
 }
 
 fn http_port() -> Option<u16> {
@@ -340,9 +343,7 @@ fn try_spawn_http_server_on(port: u16) -> std::io::Result<()> {
         .spawn(move || {
             loop {
                 for conn in sock.incoming() {
-                    let mut tracker = STATE.tracker.lock().unwrap();
-                    tracker.update();
-                    if let Err(e) = conn.and_then(|conn| handle_http_client(conn, &tracker.metrics))
+                    if let Err(e) = conn.and_then(|conn| handle_http_client(conn, get_metrics()))
                     {
                         warn!("{}", e);
                     }
@@ -357,7 +358,7 @@ fn try_spawn_http_server_on(port: u16) -> std::io::Result<()> {
 /// This response comes with no headers or anything - just a body.
 fn handle_http_client(
     conn: TcpStream,
-    metrics: &BTreeMap<PreparedMetric, f64>,
+    metrics: BTreeMap<PreparedMetric, f64>,
 ) -> Result<(), std::io::Error> {
     // We don't care about the request, but some HTTP clients get upset if you
     // don't at least read it.  Unfortunate.
