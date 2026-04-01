@@ -337,16 +337,13 @@ fn http_port() -> Option<u16> {
 ///    the client.
 fn try_spawn_http_server_on(port: u16) -> std::io::Result<()> {
     let sock = TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
-    info!("Listening on port {}", port);
+    info!("Listening on port {port}");
     std::thread::Builder::new()
         .name("epimetheus-http".into())
         .spawn(move || {
-            loop {
-                for conn in sock.incoming() {
-                    if let Err(e) = conn.and_then(|conn| handle_http_client(conn, get_metrics()))
-                    {
-                        warn!("{}", e);
-                    }
+            for conn in sock.incoming() {
+                if let Err(e) = conn.and_then(|conn| handle_http_client(conn, get_metrics())) {
+                    warn!("{}", e);
                 }
             }
         })?;
