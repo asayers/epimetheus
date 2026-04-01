@@ -89,11 +89,42 @@ login_attempts{result="Success",user="7"} 1
 login_attempts{user="7"} 1
 ```
 
+## ...via systemd-report
+
+Set the `RUST_METRICS_PATH` environment variable when starting your program.
+A varlink server will be spawned the first time a metric is written.
+The server speaks the `io.systemd.Metrics` varlink protocol.
+
+```console
+$ RUST_METRICS_PATH=/run/systemd/report/com.example.my_app cargo run &
+$ systemd-report metrics
+FAMILY                                          OBJECT FIELDS                         VALUE
+com.example.my_app.barqux                       -      -                              6.5
+com.example.my_app.epimetheus_total_flushes     -      -                              12
+com.example.my_app.epimetheus_total_updates     -      -                              286571
+com.example.my_app.foobar                       -      -                              1.0725e+03
+com.example.my_app.login_attempts               -      {"user":"7"}                   715
+com.example.my_app.login_attempts               -      {"result":"failed","user":"1"} 355000
+```
+
+Note: if you want systemd-report to pick up the metrics automatically,
+you need to choose a path in /run/systemd/report/ (if you're root) or
+/run/user/$UID/systemd/report/ (otherwise).
+
+Tip: If you're running in via systemd, you can put something like this in the
+service file, and the metrics will be namespaced by the name of the unit:
+```systemd
+Environment=RUST_METRICS_PATH=/run/systemd/report/com.example.%N
+```
+
 */
 
-use std::collections::BTreeMap;
-use std::io::prelude::*;
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::{self, prelude::*};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
@@ -130,6 +161,12 @@ static STATE: LazyLock<State> = LazyLock::new(|| {
         .expect("Failed to spawn drainer thread");
     if let Some(port) = http_port() {
         match try_spawn_http_server_on(port) {
+            Ok(()) => (),
+            Err(e) => warn!("{e:#}"),
+        }
+    }
+    if let Some(path) = systemd_path() {
+        match try_spawn_systemd_server_at(&path) {
             Ok(()) => (),
             Err(e) => warn!("{e:#}"),
         }
@@ -242,6 +279,14 @@ impl PreparedMetric {
             labels: self.labels.iter(),
         }
     }
+
+    fn json<'a>(&'a self, namespace: &'a str) -> JsonMetric<'a> {
+        JsonMetric {
+            name: self.name,
+            labels: self.labels.iter(),
+            namespace,
+        }
+    }
 }
 
 struct PrometheusMetric<'a> {
@@ -256,6 +301,37 @@ impl<'a> fmt::Display for PrometheusMetric<'a> {
             write!(f, "{{{k}=\"{v}\"")?;
             for (k, v) in labels {
                 write!(f, ",{k}=\"{v}\"")?;
+            }
+            f.write_str("}")?;
+        }
+        Ok(())
+    }
+}
+
+struct JsonMetric<'a> {
+    name: &'a str,
+    labels: std::collections::btree_map::Iter<'a, &'static str, String>,
+    namespace: &'a str,
+}
+impl<'a> fmt::Display for JsonMetric<'a> {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        // We use String's Debug impl to escape label values, just in case
+        // they contain quotes or newlines.  Apparently Debug's escaping is
+        // not _exactly_ the same as JSON escaping, in the case of non_ASCII
+        // characters.  Proper JSON-conpliant escaping is a TODO.
+        write!(f, r#""name":"{}.{}""#, self.namespace, self.name)?;
+        let mut labels = self.labels.clone();
+        if let Some(head) = labels.next() {
+            f.write_str(r#","fields":"#)?;
+            f.write_str("{\"")?;
+            f.write_str(head.0)?;
+            f.write_str("\":")?;
+            fmt::Debug::fmt(head.1, f)?;
+            for (k, v) in labels {
+                f.write_str(",\"")?;
+                f.write_str(k)?;
+                f.write_str("\":")?;
+                fmt::Debug::fmt(v, f)?;
             }
             f.write_str("}")?;
         }
@@ -328,6 +404,17 @@ fn http_port() -> Option<u16> {
     None
 }
 
+fn systemd_path() -> Option<PathBuf> {
+    match std::env::var("RUST_METRICS_PATH") {
+        Ok(x) => return Some(PathBuf::from(x)),
+        Err(std::env::VarError::NotPresent) => (),
+        Err(std::env::VarError::NotUnicode(_)) => {
+            warn!("RUST_METRICS_PATH present but not a valid path")
+        }
+    }
+    None
+}
+
 /// Bind a socket and listen for incoming connections from HTTP clients.
 /// When we get a connection, we:
 ///
@@ -382,6 +469,93 @@ fn handle_http_client(
     for (metric, val) in metrics {
         writeln!(conn, "{} {val}", metric.prometheus())?;
     }
+    Ok(())
+}
+
+fn try_spawn_systemd_server_at(path: &Path) -> std::io::Result<()> {
+    if !path.starts_with("/run/systemd/report/") {
+        warn!(
+            "{}: Not in system-report's socket directory",
+            path.display()
+        );
+    }
+    let namespace = path
+        .file_name()
+        .and_then(|x| x.to_str())
+        .ok_or_else(|| io::Error::other(format!("{}: No filename", path.display())))?
+        .to_owned();
+    match std::fs::remove_file(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => (), // expected
+        Ok(()) => warn!("{}: already exists.  Removing...", path.display()),
+        Err(e) => Err(e)?,
+    }
+    let sock = UnixListener::bind(path)?;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o666))?;
+    info!("Listening at {}", path.display());
+    std::thread::Builder::new()
+        .name("epimetheus-systemd".into())
+        .spawn(move || {
+            for conn in sock.incoming() {
+                if let Err(e) =
+                    conn.and_then(|conn| handle_systemd_client(conn, &namespace, get_metrics()))
+                {
+                    warn!("{}", e);
+                }
+            }
+        })?;
+    Ok(())
+}
+
+/// This is the world's simplest varlink implementation.  It
+/// only responds to the two methods required by systemd-report
+/// (io.systemd.Metrics.{Describe,List}).
+fn handle_systemd_client(
+    mut conn: UnixStream,
+    namespace: &str,
+    metrics: BTreeMap<PreparedMetric, f64>,
+) -> Result<(), std::io::Error> {
+    let mut method = vec![];
+    std::io::BufReader::new(&conn).read_until(0, &mut method)?;
+    method.pop(); // Drop the null
+    let method = String::from_utf8(method).map_err(|e| io::Error::other(e.to_string()))?;
+    debug!(method, "Got connection");
+    // TODO: Be more lenient with the JSON.  Use gjson?
+    let Some(method) = method
+        .strip_prefix(r#"{"method":"io.systemd.Metrics."#)
+        .and_then(|x| x.strip_suffix(r#"","more":true}"#))
+    else {
+        return Err(io::Error::other(format!("{method}: Unexpected interface")));
+    };
+    match method {
+        "Describe" => {
+            let names = metrics.keys().map(|x| x.name).collect::<BTreeSet<_>>();
+            for (i, name) in names.iter().enumerate() {
+                let continues = i + 1 != names.len();
+                let desc = "(Epimetheus doesn't allow users to describe their metrics)";
+                write!(
+                    conn,
+                    r#"{{"parameters":{{"name":"{namespace}.{}","description":"{desc}","type":"gauge"}},"continues":{continues}}}"#,
+                    name,
+                )?;
+                conn.write_all(&[0])?;
+            }
+        }
+        "List" => {
+            for (i, (name, val)) in metrics.iter().enumerate() {
+                let continues = i + 1 != metrics.len();
+                write!(
+                    conn,
+                    r#"{{"parameters":{{{},"value":{val}}},"continues":{continues}}}"#,
+                    name.json(namespace),
+                )?;
+                conn.write_all(&[0])?;
+            }
+        }
+        _ => return Err(io::Error::other(format!("{method}: Unexpected method"))),
+    }
+    let mut buf = vec![];
+    std::io::BufReader::new(&conn).read_until(0, &mut buf)?;
+    debug!("Client said: {buf:?}");
     Ok(())
 }
 
