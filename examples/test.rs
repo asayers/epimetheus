@@ -5,13 +5,13 @@ use std::time::*;
 fn main() {
     unsafe { std::env::set_var("RUST_LOG", "info") };
     tracing_subscriber::fmt::init();
-    thread::spawn(|| send_metrics_test());
-    thread::spawn(|| send_metrics_test());
-    thread::spawn(|| send_metrics_test());
-    thread::spawn(|| bench_metrics());
-    thread::spawn(|| bench_metrics_labeled());
-    thread::spawn(|| bench_metrics_once());
-    thread::spawn(|| bench_metrics_once_labelled());
+    thread::spawn(send_metrics_test);
+    thread::spawn(send_metrics_test);
+    thread::spawn(send_metrics_test);
+    thread::spawn(bench_metrics);
+    thread::spawn(bench_metrics_labeled);
+    thread::spawn(bench_metrics_once);
+    thread::spawn(bench_metrics_once_labelled);
     thread::sleep(Duration::from_secs(99999));
 }
 
