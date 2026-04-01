@@ -6,7 +6,7 @@ authors = ["Alex Sayers <alex@asayers.com>"]
 edition = "2018"
 license = "Unlicense"
 readme = "README.md"
-repository = "https://git.sr.ht/~asayers/epimetheus"
+repository = "https://github.com/asayers/epimetheus"
 keywords = ["prometheus", "metrics"]
 
 [dependencies]
