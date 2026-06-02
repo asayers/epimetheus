@@ -94,7 +94,7 @@ login_attempts{user="7"} 1
 use std::collections::BTreeMap;
 use std::io::prelude::*;
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
-use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 use std::{fmt, thread};
@@ -120,10 +120,12 @@ static STATE: LazyLock<State> = LazyLock::new(|| {
     // Therefore we spawn a thread which regularly drains the channel.
     thread::Builder::new()
         .name("epimetheus-drainer".into())
-        .spawn(move || loop {
-            // We sleep first to avoid recursing
-            thread::sleep(Duration::from_secs(20));
-            STATE.tracker.lock().unwrap().update();
+        .spawn(move || {
+            loop {
+                // We sleep first to avoid recursing
+                thread::sleep(Duration::from_secs(20));
+                STATE.tracker.lock().unwrap().update();
+            }
         })
         .expect("Failed to spawn drainer thread");
     if let Some(port) = http_port() {
@@ -328,12 +330,15 @@ fn try_spawn_http_server_on(port: u16) -> std::io::Result<()> {
     info!("Listening on port {}", port);
     std::thread::Builder::new()
         .name("epimetheus-http".into())
-        .spawn(move || loop {
-            for conn in sock.incoming() {
-                let mut tracker = STATE.tracker.lock().unwrap();
-                tracker.update();
-                if let Err(e) = conn.and_then(|conn| handle_http_client(conn, &tracker.metrics)) {
-                    warn!("{}", e);
+        .spawn(move || {
+            loop {
+                for conn in sock.incoming() {
+                    let mut tracker = STATE.tracker.lock().unwrap();
+                    tracker.update();
+                    if let Err(e) = conn.and_then(|conn| handle_http_client(conn, &tracker.metrics))
+                    {
+                        warn!("{}", e);
+                    }
                 }
             }
         })?;

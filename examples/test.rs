@@ -3,7 +3,7 @@ use std::thread;
 use std::time::*;
 
 fn main() {
-    std::env::set_var("RUST_LOG", "info");
+    unsafe { std::env::set_var("RUST_LOG", "info") };
     tracing_subscriber::fmt::init();
     thread::spawn(|| send_metrics_test());
     thread::spawn(|| send_metrics_test());
