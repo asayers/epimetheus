@@ -235,20 +235,27 @@ struct PreparedMetric {
     name: &'static str,
     labels: BTreeMap<&'static str, String>,
 }
-impl fmt::Display for PreparedMetric {
+impl PreparedMetric {
+    fn prometheus<'a>(&'a self) -> PrometheusMetric<'a> {
+        PrometheusMetric {
+            name: self.name,
+            labels: self.labels.iter(),
+        }
+    }
+}
+
+struct PrometheusMetric<'a> {
+    name: &'a str,
+    labels: std::collections::btree_map::Iter<'a, &'static str, String>,
+}
+impl<'a> fmt::Display for PrometheusMetric<'a> {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         f.write_str(self.name)?;
-        let mut labels = self.labels.iter();
-        if let Some(head) = labels.next() {
-            f.write_str("{")?;
-            f.write_str(head.0)?;
-            f.write_str("=")?;
-            fmt::Debug::fmt(head.1, f)?;
+        let mut labels = self.labels.clone();
+        if let Some((k, v)) = labels.next() {
+            write!(f, "{{{k}=\"{v}\"")?;
             for (k, v) in labels {
-                f.write_str(",")?;
-                f.write_str(k)?;
-                f.write_str("=")?;
-                fmt::Debug::fmt(v, f)?;
+                write!(f, ",{k}=\"{v}\"")?;
             }
             f.write_str("}")?;
         }
@@ -301,7 +308,7 @@ pub fn query() -> impl Iterator<Item = (String, f64)> {
     let metrics = tracker.metrics.clone();
     metrics
         .into_iter()
-        .map(|(metric, val)| (metric.to_string(), val))
+        .map(|(metric, val)| (metric.prometheus().to_string(), val))
 }
 
 fn http_port() -> Option<u16> {
@@ -375,7 +382,7 @@ fn handle_http_client(
     let mut conn = conn.into_inner();
     writeln!(conn, "HTTP/1.1 200 OK\r\n")?;
     for (metric, val) in metrics {
-        writeln!(conn, "{metric} {val}")?;
+        writeln!(conn, "{} {val}", metric.prometheus())?;
     }
     Ok(())
 }
