@@ -179,8 +179,8 @@ static STATE: LazyLock<State> = LazyLock::new(|| {
 /// You can create these by hand, but you might find it more convenient to
 /// use the `metric!()` macro.
 pub struct Metric {
-    pub name: &'static str,
-    pub labels: Labels,
+    pub name: &'static str, // aka. "family"
+    pub labels: Labels,     // aka. "fields"
 }
 type Labels = Vec<(&'static str, Box<dyn fmt::Display + Send>)>;
 enum Action {
@@ -243,10 +243,7 @@ impl Metric {
 
 #[inline]
 fn send_chan(x: (Metric, Action)) {
-    // If there's no HTTP thread, drop the update
-    // If the HTTP thread dies then the Receiver will be dropped and
-    // send() will return an error.  This is fine, so we ignore it.
-    let _ = STATE.chan.send(x);
+    STATE.chan.send(x).unwrap();
 }
 
 /// Refer to a metric.
