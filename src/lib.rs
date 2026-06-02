@@ -179,6 +179,29 @@ impl Metric {
     }
 }
 
+impl From<&'static str> for Metric {
+    fn from(name: &'static str) -> Self {
+        Metric {
+            name,
+            labels: vec![],
+        }
+    }
+}
+
+impl Metric {
+    fn prepare(self) -> PreparedMetric {
+        let labels = self
+            .labels
+            .into_iter()
+            .map(|(k, v)| (k, v.to_string()))
+            .collect::<BTreeMap<_, _>>();
+        PreparedMetric {
+            name: self.name,
+            labels,
+        }
+    }
+}
+
 #[inline]
 fn send_chan(x: (Metric, Action)) {
     // If there's no HTTP thread, drop the update
@@ -204,20 +227,16 @@ macro_rules! metric {
     };
 }
 
+/// A partially pre-rendered version of [`Metric`]
 #[derive(PartialEq, Eq, PartialOrd, Ord, Clone)]
-struct LabelsDisplay(BTreeMap<&'static str, String>);
-impl LabelsDisplay {
-    fn new(labels: Labels) -> LabelsDisplay {
-        let labels = labels
-            .into_iter()
-            .map(|(k, v)| (k, v.to_string()))
-            .collect::<BTreeMap<_, _>>();
-        LabelsDisplay(labels)
-    }
+struct PreparedMetric {
+    name: &'static str,
+    labels: BTreeMap<&'static str, String>,
 }
-impl fmt::Display for LabelsDisplay {
+impl fmt::Display for PreparedMetric {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        let mut labels = self.0.iter();
+        f.write_str(self.name)?;
+        let mut labels = self.labels.iter();
         if let Some(head) = labels.next() {
             f.write_str("{")?;
             f.write_str(head.0)?;
@@ -239,7 +258,7 @@ impl fmt::Display for LabelsDisplay {
 struct Tracker {
     /// Stores the current value of all the metrics in a map.  (We use a
     /// BTreeMap so the metrics are nicely sorted when we print them.)
-    metrics: BTreeMap<(&'static str, LabelsDisplay), f64>,
+    metrics: BTreeMap<PreparedMetric, f64>,
     chan: Receiver<(Metric, Action)>,
 }
 
@@ -247,8 +266,8 @@ impl Tracker {
     fn update(&mut self) {
         let mut n = 0.;
         for (metric, action) in self.chan.try_iter() {
-            let labels = LabelsDisplay::new(metric.labels);
-            let entry = self.metrics.entry((metric.name, labels)).or_insert(0.0);
+            let metric = metric.prepare();
+            let entry = self.metrics.entry(metric).or_insert(0.0);
             match action {
                 Action::Inc(x) => *entry += x,
                 Action::Set(x) => *entry = x,
@@ -257,8 +276,8 @@ impl Tracker {
             }
             n += 1.;
         }
-        let total_updates = ("epimetheus_total_updates", LabelsDisplay::new(vec![]));
-        let total_flushes = ("epimetheus_total_flushes", LabelsDisplay::new(vec![]));
+        let total_updates = Metric::from("epimetheus_total_updates").prepare();
+        let total_flushes = Metric::from("epimetheus_total_flushes").prepare();
         *self.metrics.entry(total_updates).or_insert(0.) += n;
         *self.metrics.entry(total_flushes).or_insert(0.) += 1.;
     }
@@ -280,7 +299,7 @@ pub fn query() -> impl Iterator<Item = (String, f64)> {
     let metrics = tracker.metrics.clone();
     metrics
         .into_iter()
-        .map(|((name, labels), val)| (format!("{}{}", name, labels), val))
+        .map(|(metric, val)| (metric.to_string(), val))
 }
 
 fn http_port() -> Option<u16> {
@@ -326,7 +345,7 @@ fn try_spawn_http_server_on(port: u16) -> std::io::Result<()> {
 /// This response comes with no headers or anything - just a body.
 fn handle_http_client(
     conn: TcpStream,
-    metrics: &BTreeMap<(&'static str, LabelsDisplay), f64>,
+    metrics: &BTreeMap<PreparedMetric, f64>,
 ) -> Result<(), std::io::Error> {
     // We don't care about the request, but some HTTP clients get upset if you
     // don't at least read it.  Unfortunate.
@@ -350,8 +369,8 @@ fn handle_http_client(
     }
     let mut conn = conn.into_inner();
     writeln!(conn, "HTTP/1.1 200 OK\r\n")?;
-    for ((name, labels), val) in metrics {
-        writeln!(conn, "{}{} {}", name, labels, val)?;
+    for (metric, val) in metrics {
+        writeln!(conn, "{metric} {val}")?;
     }
     Ok(())
 }
