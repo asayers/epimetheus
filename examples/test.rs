@@ -5,7 +5,6 @@ use std::time::*;
 fn main() {
     std::env::set_var("RUST_LOG", "info");
     tracing_subscriber::fmt::init();
-    epimetheus::spawn_http_server();
     thread::spawn(|| send_metrics_test());
     thread::spawn(|| send_metrics_test());
     thread::spawn(|| send_metrics_test());

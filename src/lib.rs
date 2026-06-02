@@ -74,18 +74,12 @@ Note the "epimetheus_*" lines: these are metrics exposed by epimetheus itself.
 
 ## ...via HTTP
 
-If you want to view the metrics externally, you should call
-`spawn_http_server()`.  This will spawn a new thread which will serve metrics
-over HTTP.
+Set the `RUST_METRICS_PORT` environment variable when starting your program.
+An HTTP server will be spawned the first time a metric is written.
+Clients are sent the current state of all metrics in the Prometheus exposistion format.
 
-```
-epimetheus::spawn_http_server();
-```
-
-Connect to the server to see the current values of all metrics.  Metrics appear
-in the output after being updated for the first time.
-
-```text
+```console
+$ RUST_METRICS_PORT=9898 cargo run &
 $ curl localhost:9898
 barqux 6.5
 epimetheus_total_flushes 2
@@ -132,6 +126,12 @@ static STATE: LazyLock<State> = LazyLock::new(|| {
             STATE.tracker.lock().unwrap().update();
         })
         .expect("Failed to spawn drainer thread");
+    if let Some(port) = http_port() {
+        match try_spawn_http_server_on(port) {
+            Ok(()) => (),
+            Err(e) => warn!("{e:#}"),
+        }
+    }
     state
 });
 
@@ -283,24 +283,18 @@ pub fn query() -> impl Iterator<Item = (String, f64)> {
         .map(|((name, labels), val)| (format!("{}{}", name, labels), val))
 }
 
-/// Spawn a thread which serves metrics over HTTP.
-///
-/// By default the HTTP server runs on port 9898, but you can change this by
-/// setting the `RUST_METRICS_PORT` environment variable.  Tip: If you want to
-/// specify the metrics port in your application itself, you can do so like this:
-///
-/// ```
-/// std::env::set_var("RUST_METRICS_PORT", "1234");
-/// epimetheus::spawn_http_server();
-/// ```
-pub fn spawn_http_server() {
-    let port = std::env::var("RUST_METRICS_PORT")
-        .ok()
-        .and_then(|x| x.parse::<u16>().ok())
-        .unwrap_or(9898);
-    if let Err(e) = try_spawn_http_server_on(port) {
-        warn!("HTTP thread failed to start: {}", e);
+fn http_port() -> Option<u16> {
+    match std::env::var("RUST_METRICS_PORT") {
+        Ok(x) => match x.parse::<u16>() {
+            Ok(port) => return Some(port),
+            Err(_) => warn!("RUST_METRICS_PORT present but not a valid port number"),
+        },
+        Err(std::env::VarError::NotPresent) => (),
+        Err(std::env::VarError::NotUnicode(_)) => {
+            warn!("RUST_METRICS_PORT present but not a valid port number")
+        }
     }
+    None
 }
 
 /// Bind a socket and listen for incoming connections from HTTP clients.

@@ -3,9 +3,8 @@ Epimetheus
 
 An easy-to-use prometheus-compatible metrics library.
 
-Epimetheus is probably the easiest way to get your Rust application
-serving metrics.  Just scatter your code with instrumentation and call
-`spawn_http_server()` in `main()`.
+Epimetheus is probably the easiest way to get your Rust application serving metrics.
+Just set the metrics, and everything else happens automatically.
 
 Watch your hashmaps grow!
 
@@ -31,9 +30,15 @@ metric!(responses{code=resp.status()}).add(1.0);
 Ok(resp)
 ```
 
-Then connect to port 9898 to see what's happening:
+Now, run your app with `RUST_METRICS_PORT` set:
 
+```console
+$ RUST_METRICS_PORT=9898 cargo run
 ```
+
+...and connect to see what's happening:
+
+```console
 $ curl localhost:9898
 my_data_cap 1024
 my_data_len 764
@@ -45,8 +50,6 @@ responses{code="500 Internal Server Error"} 2
 ```
 
 Your program can also call `epimetheus::query()` to inspect its own metrics.
-If you only plan to access the metrics this way, you can skip the call to
-`spawn_http_server()`.
 
 ## Features
 
