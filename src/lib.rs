@@ -97,23 +97,22 @@ login_attempts{user="7"} 1
 
 */
 
-use crossbeam_channel::{Receiver, Sender};
-use tracing::*;
-use once_cell::sync::Lazy;
 use std::collections::BTreeMap;
 use std::io::prelude::*;
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
-use std::sync::Mutex;
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 use std::{fmt, thread};
+use tracing::*;
 
 struct State {
     chan: Sender<(Metric, Action)>,
     tracker: Mutex<Tracker>,
 }
 
-static STATE: Lazy<State> = Lazy::new(|| {
-    let (tx, rx) = crossbeam_channel::unbounded();
+static STATE: LazyLock<State> = LazyLock::new(|| {
+    let (tx, rx) = channel();
     let state = State {
         chan: tx,
         tracker: Mutex::new(Tracker {
