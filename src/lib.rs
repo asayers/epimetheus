@@ -398,4 +398,25 @@ mod tests {
         assert_eq!(query().find(|(k, _)| k == "bar").map(|x| x.1), Some(1.5));
         Ok(())
     }
+
+    #[test]
+    fn labels() -> Result<(), Box<dyn std::error::Error>> {
+        metric!(labels).set(1.0);
+        metric!(labels{user=1, admin=false}).set(1.0);
+        metric!(labels{user=2, name="Pete"}).set(1.0);
+        assert_eq!(
+            query()
+                .filter(|x| x.0.starts_with("labels"))
+                .collect::<Vec<_>>(),
+            [
+                r#"labels"#,
+                r#"labels{admin="false",user="1"}"#,
+                r#"labels{name="Pete",user="2"}"#,
+            ]
+            .into_iter()
+            .map(|x| (x.to_string(), 1.0))
+            .collect::<Vec<_>>(),
+        );
+        Ok(())
+    }
 }
