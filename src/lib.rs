@@ -469,10 +469,17 @@ fn handle_http_client(
     Ok(())
 }
 
+fn is_in_report_dir(path: &Path) -> bool {
+    let Some(dir) = path.parent() else {
+        return false;
+    };
+    dir.starts_with("/run/") && dir.ends_with("systemd/report")
+}
+
 fn try_spawn_systemd_server_at(path: &Path) -> std::io::Result<()> {
-    if !path.starts_with("/run/systemd/report/") {
+    if !is_in_report_dir(path) {
         warn!(
-            "{}: Not in system-report's socket directory",
+            "{}: Not in systemd-report's socket directory",
             path.display()
         );
     }
@@ -594,5 +601,19 @@ mod tests {
             .collect::<Vec<_>>(),
         );
         Ok(())
+    }
+
+    #[test]
+    fn test_is_in_report_dir() {
+        assert!(is_in_report_dir(Path::new(
+            "/run/systemd/report/com.example.test"
+        )));
+        assert!(is_in_report_dir(Path::new(
+            "/run/user/1000/systemd/report/com.example.test"
+        )));
+        assert!(!is_in_report_dir(Path::new("/report/com.example.test")));
+        assert!(!is_in_report_dir(Path::new(
+            "/run/systemd/com.example.test"
+        )));
     }
 }
